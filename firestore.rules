@@ -1,0 +1,802 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return signedIn() && request.auth.uid == userId;
+    }
+
+    function isActiveUser() {
+      return signedIn() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'active' ||
+         !(get(/databases/$(database)/documents/users/$(request.auth.uid)).data.keys().hasAny(['status'])));
+    }
+
+    function isAdmin() {
+      return signedIn() &&
+        (
+          request.auth.uid == '6Ifs7vNn7EXiUsfGaQFddLqOroC3' ||
+          request.auth.token.role == 'admin' ||
+          request.auth.token.admin == true ||
+          (
+            exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'
+          )
+        );
+    }
+
+    match /users/{userId} {
+      function trustClaimPath() {
+        return /databases/$(database)/documents/claims/$(request.resource.data.trustLastClaimId);
+      }
+
+      function isClaimLinkedTrustUpdate() {
+        return signedIn() &&
+          request.resource.data.trustLastClaimId is string &&
+          request.resource.data.trustLastClaimId.size() > 0 &&
+          request.resource.data.trustLastActorId == request.auth.uid &&
+          request.resource.data.trustScore is number &&
+          request.resource.data.trustScore >= 0 &&
+          request.resource.data.trustScore <= 100 &&
+          request.resource.data.trustTier in ['risky', 'neutral', 'trusted', 'highly_trusted'] &&
+          exists(trustClaimPath()) &&
+          get(trustClaimPath()).data.status in ['approved', 'accepted', 'completed', 'rejected'] &&
+          request.auth.uid in [
+            get(trustClaimPath()).data.claimantId,
+            get(trustClaimPath()).data.finderId,
+            get(trustClaimPath()).data.ownerId
+          ] &&
+          userId in [
+            get(trustClaimPath()).data.claimantId,
+            get(trustClaimPath()).data.finderId,
+            get(trustClaimPath()).data.ownerId
+          ] &&
+          request.resource.data.diff(resource.data).changedKeys().hasOnly([
+            'trustScore',
+            'trustTier',
+            'stats',
+            'trustSignals',
+            'trustModelVersion',
+            'trustModelMeta',
+            'itemsReturned',
+            'peopleHelped',
+            'trustLastClaimId',
+            'trustLastActorId',
+            'trustLastUpdatedAt'
+          ]);
+      }
+
+      // Signed-in users may read profiles needed for chat/activity identity.
+      allow read: if signedIn();
+
+      // Registration profile creation.
+      allow create: if isOwner(userId) &&
+        request.resource.data.keys().hasAll(['name', 'email', 'role', 'trustScore', 'createdAt']) &&
+        request.resource.data.email == request.auth.token.email &&
+        request.resource.data.role == 'user' &&
+        request.resource.data.trustScore == 0;
+
+      // Users cannot modify role or trustScore from client.
+      allow update: if isAdmin() ||
+        isClaimLinkedTrustUpdate() ||
+        (isOwner(userId) &&
+          !request.resource.data.diff(resource.data).changedKeys().hasAny([
+            'role',
+            'trustScore',
+            'trustTier',
+            'trustSignals',
+            'stats',
+            'trustModelVersion',
+            'trustModelMeta',
+            'rejectedClaimsCount',
+            'status',
+            'suspicious',
+            'suspiciousReasons'
+          ]));
+
+      allow delete: if isAdmin();
+    }
+
+    match /trustLogs/{logId} {
+      // Users can read their own logs, admins can read all.
+      allow read: if isAdmin() || (signedIn() && resource.data.userId == request.auth.uid);
+
+      // Approved logs are admin-managed only.
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /trustRequests/{requestId} {
+      // Users can read only their own requests; admins can read all.
+      allow read: if isAdmin() || (signedIn() && resource.data.userId == request.auth.uid);
+
+      // Users can submit trust requests for themselves only.
+      allow create: if signedIn() &&
+        request.resource.data.userId == request.auth.uid &&
+        request.resource.data.actionType in ['report_found', 'successful_return', 'false_claim'] &&
+        request.resource.data.status == 'pending';
+
+      // Review/approval is admin-only.
+      allow update, delete: if isAdmin();
+    }
+
+    match /items/{itemId} {
+      function isItemOwnerUpdate() {
+        return signedIn() &&
+          (
+            resource.data.reporterId == request.auth.uid ||
+            resource.data.userId == request.auth.uid
+          ) &&
+          (
+            request.resource.data.status == resource.data.status ||
+            request.resource.data.status in ['resolved', 'deleted', 'claimed', 'returned', 'recovered', 'pending']
+          ) &&
+          request.resource.data.diff(resource.data).changedKeys().hasOnly([
+            'status',
+            'resolvedAt',
+            'imageUrl',
+            'securityQuestion',
+            'verificationQuestions',
+            'activeClaimId',
+            'claimedBy',
+            'pendingClaimantId',
+            'pendingClaimId',
+            'pendingAt',
+            'updatedAt'
+          ]);
+      }
+
+      function isClaimantPendingUpdate() {
+        return signedIn() &&
+          request.resource.data.status == 'pending' &&
+          resource.data.status in ['open', 'matched'] &&
+          request.resource.data.pendingClaimantId == request.auth.uid &&
+          request.resource.data.diff(resource.data).changedKeys().hasOnly([
+            'status',
+            'pendingClaimantId',
+            'pendingClaimId',
+            'pendingAt'
+          ]);
+      }
+
+      allow read: if signedIn();
+
+      allow create: if isActiveUser() &&
+        request.resource.data.reporterId == request.auth.uid &&
+        request.resource.data.keys().hasAll([
+          'itemId',
+          'reporterId',
+          'type',
+          'category',
+          'description',
+          'locationLabel',
+          'status',
+          'createdAt'
+        ]) &&
+        request.resource.data.status in ['open', 'available'] &&
+        !request.resource.data.keys().hasAny(['latitude', 'longitude']);
+
+      allow update: if isAdmin() ||
+        isItemOwnerUpdate() ||
+        isClaimantPendingUpdate();
+
+      allow delete: if isAdmin();
+
+      match /private/{docId} {
+        allow create: if signedIn() &&
+          (
+            docId == 'location' &&
+            request.resource.data.ownerId == request.auth.uid &&
+            request.resource.data.keys().hasOnly(['ownerId', 'latitude', 'longitude'])
+          );
+
+        allow read: if isAdmin() ||
+          (
+            docId == 'location' &&
+            signedIn() &&
+            (
+              resource.data.ownerId == request.auth.uid
+            )
+          );
+
+        allow update: if isAdmin() ||
+          false;
+
+        allow delete: if isAdmin();
+      }
+    }
+
+    match /claims/{claimId} {
+      function itemPath(itemId) {
+        return /databases/$(database)/documents/items/$(itemId);
+      }
+
+      function claimOwnerId() {
+        return resource.data.ownerId is string && resource.data.ownerId.size() > 0
+          ? resource.data.ownerId
+          : resource.data.finderId;
+      }
+
+      function isClaimCreateByClaimant() {
+        return isActiveUser() &&
+          request.resource.data.claimantId == request.auth.uid &&
+          request.resource.data.status == 'pending' &&
+          request.resource.data.keys().hasAll([
+            'claimId',
+            'itemId',
+            'claimantId',
+            'ownerId',
+            'finderId',
+            'status',
+            'attempts',
+            'answerCount',
+            'rejectionReason',
+            'createdAt',
+            'updatedAt'
+          ]) &&
+          request.resource.data.keys().hasOnly([
+            'claimId',
+            'itemId',
+            'claimantId',
+            'ownerId',
+            'finderId',
+            'status',
+            'attempts',
+            'answerCount',
+            'rejectionReason',
+            'createdAt',
+            'updatedAt',
+            'reviewedAt',
+            'reviewedBy',
+            'chatId',
+            'confidenceScore',
+            'confidenceMode',
+            'confidenceQuestionCount',
+            'trustConfidenceAppliedAt'
+          ]) &&
+          exists(itemPath(request.resource.data.itemId)) &&
+          get(itemPath(request.resource.data.itemId)).data.type == 'found' &&
+          get(itemPath(request.resource.data.itemId)).data.status in ['open', 'available', 'matched'] &&
+          (
+            request.resource.data.ownerId == get(itemPath(request.resource.data.itemId)).data.reporterId ||
+            request.resource.data.ownerId == get(itemPath(request.resource.data.itemId)).data.userId
+          ) &&
+          (
+            request.resource.data.finderId == get(itemPath(request.resource.data.itemId)).data.reporterId ||
+            request.resource.data.finderId == get(itemPath(request.resource.data.itemId)).data.userId
+          ) &&
+          request.resource.data.attempts is int &&
+          request.resource.data.answerCount is int &&
+          request.resource.data.claimantId != request.resource.data.ownerId;
+      }
+
+      function isClaimOwnerLifecycleUpdate() {
+        return signedIn() &&
+          (claimOwnerId() == request.auth.uid) &&
+          (
+            (
+              resource.data.status == 'pending' &&
+              request.resource.data.status in ['approved', 'accepted', 'rejected'] &&
+              request.resource.data.diff(resource.data).changedKeys().hasOnly([
+                'status',
+                'updatedAt',
+                'reviewedAt',
+                'reviewedBy',
+                'chatId',
+                'approvedAt',
+                'approvedBy',
+                'rejectionReason',
+                'attempts',
+                'ownerId',
+                'finderId',
+                'confidenceScore',
+                'confidenceMode',
+                'confidenceQuestionCount',
+                'trustConfidenceAppliedAt'
+              ])
+            ) ||
+            (
+              resource.data.status in ['approved', 'accepted'] &&
+              request.resource.data.status == 'completed' &&
+              request.resource.data.diff(resource.data).changedKeys().hasOnly([
+                'status',
+                'updatedAt',
+                'completedAt',
+                'completedBy'
+              ])
+            )
+          );
+      }
+
+      function isClaimantResubmitUpdate() {
+        return signedIn() &&
+          resource.data.claimantId == request.auth.uid &&
+          resource.data.status == 'rejected' &&
+          request.resource.data.status == 'pending' &&
+          request.resource.data.diff(resource.data).changedKeys().hasOnly([
+            'answerCount',
+            'status',
+            'rejectionReason',
+            'updatedAt',
+            'reviewedAt',
+            'reviewedBy',
+            'chatId',
+            'confidenceScore',
+            'confidenceMode',
+            'confidenceQuestionCount',
+            'trustConfidenceAppliedAt'
+          ]) &&
+          request.resource.data.answerCount is int;
+      }
+
+      allow read: if isAdmin() ||
+        (signedIn() && (
+          resource.data.claimantId == request.auth.uid ||
+          resource.data.finderId == request.auth.uid ||
+          resource.data.ownerId == request.auth.uid
+        ));
+
+      allow create: if isAdmin() || isClaimCreateByClaimant();
+      allow update: if isAdmin() || isClaimOwnerLifecycleUpdate() || isClaimantResubmitUpdate();
+      allow delete: if isAdmin();
+
+      match /private/{docId} {
+        allow create: if isAdmin() ||
+          (
+            docId == 'review' &&
+            signedIn() &&
+            request.resource.data.claimantId == request.auth.uid &&
+            request.resource.data.keys().hasAll([
+              'claimantId',
+              'finderId',
+              'ownerId',
+              'answers',
+              'answerCount',
+              'createdAt',
+              'updatedAt'
+            ]) &&
+            request.resource.data.keys().hasOnly([
+              'claimantId',
+              'finderId',
+              'ownerId',
+              'answers',
+              'answerCount',
+              'createdAt',
+              'updatedAt'
+            ]) &&
+            request.resource.data.answers is list &&
+            request.resource.data.answerCount is int &&
+            request.resource.data.answerCount == request.resource.data.answers.size()
+          );
+
+        allow read: if isAdmin() ||
+          (
+            docId == 'review' &&
+            signedIn() &&
+            (
+              resource.data.finderId == request.auth.uid ||
+              resource.data.ownerId == request.auth.uid
+            )
+          );
+
+        allow update: if isAdmin() ||
+          (
+            docId == 'review' &&
+            signedIn() &&
+            resource.data.claimantId == request.auth.uid &&
+            exists(/databases/$(database)/documents/claims/$(claimId)) &&
+            get(/databases/$(database)/documents/claims/$(claimId)).data.status == 'rejected' &&
+            request.resource.data.finderId == resource.data.finderId &&
+            request.resource.data.ownerId == resource.data.ownerId &&
+            request.resource.data.claimantId == resource.data.claimantId &&
+            request.resource.data.answers is list &&
+            request.resource.data.answerCount is int &&
+            request.resource.data.answerCount == request.resource.data.answers.size() &&
+            request.resource.data.diff(resource.data).changedKeys().hasOnly([
+              'answers',
+              'answerCount',
+              'updatedAt'
+            ])
+          );
+
+        allow delete: if isAdmin();
+      }
+    }
+
+    match /chats/{chatId} {
+      function claimPath(claimId) {
+        return /databases/$(database)/documents/claims/$(claimId);
+      }
+
+      function claimIsChatEligible(claimId) {
+        return claimId is string &&
+          claimId.size() > 0 &&
+          exists(claimPath(claimId)) &&
+          get(claimPath(claimId)).data.status in [
+            'accepted',
+            'approved',
+            'completed',
+            'finder_confirmed',
+            'admin_approved',
+            'verified'
+          ];
+      }
+
+      function claimOwnerForChat(claimId) {
+        return get(claimPath(claimId)).data.ownerId is string &&
+            get(claimPath(claimId)).data.ownerId.size() > 0
+          ? get(claimPath(claimId)).data.ownerId
+          : get(claimPath(claimId)).data.finderId;
+      }
+
+      function claimIsChatEligibleAfter(claimId) {
+        return claimId is string &&
+          claimId.size() > 0 &&
+          (
+            (
+              existsAfter(claimPath(claimId)) &&
+              getAfter(claimPath(claimId)).data.status in [
+                'accepted',
+                'approved',
+                'completed',
+                'finder_confirmed',
+                'admin_approved',
+                'verified'
+              ]
+            ) ||
+            claimIsChatEligible(claimId)
+          );
+      }
+
+      function claimOwnerForChatAfter(claimId) {
+        return (
+          existsAfter(claimPath(claimId)) &&
+          getAfter(claimPath(claimId)).data.ownerId is string &&
+          getAfter(claimPath(claimId)).data.ownerId.size() > 0
+        )
+          ? getAfter(claimPath(claimId)).data.ownerId
+          : (
+              existsAfter(claimPath(claimId))
+                ? getAfter(claimPath(claimId)).data.finderId
+                : claimOwnerForChat(claimId)
+            );
+      }
+
+      function isLinkedClaimParticipant(claimId) {
+        return signedIn() &&
+          claimId is string &&
+          claimId.size() > 0 &&
+          exists(claimPath(claimId)) &&
+          (
+            request.auth.uid == claimOwnerForChat(claimId) ||
+            request.auth.uid == get(claimPath(claimId)).data.claimantId
+          );
+      }
+
+      function isParticipantOnChatDoc() {
+        return signedIn() &&
+          (
+            request.auth.uid in resource.data.participants ||
+            (
+              resource.data.claimId is string &&
+              isLinkedClaimParticipant(resource.data.claimId)
+            )
+          ) &&
+          (
+            !resource.data.keys().hasAny(['claimId']) ||
+            claimIsChatEligible(resource.data.claimId)
+          );
+      }
+
+      function isParticipantInChat() {
+        return signedIn() &&
+          exists(/databases/$(database)/documents/chats/$(chatId)) &&
+          (
+            request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants ||
+            (
+              get(/databases/$(database)/documents/chats/$(chatId)).data.claimId is string &&
+              isLinkedClaimParticipant(get(/databases/$(database)/documents/chats/$(chatId)).data.claimId)
+            )
+          ) &&
+          (
+            !get(/databases/$(database)/documents/chats/$(chatId)).data.keys().hasAny(['claimId']) ||
+            claimIsChatEligible(get(/databases/$(database)/documents/chats/$(chatId)).data.claimId)
+          );
+      }
+
+      function isParticipantInNewChat() {
+        return signedIn() &&
+          request.resource.data.claimId is string &&
+          request.resource.data.claimId.size() > 0 &&
+          claimIsChatEligibleAfter(request.resource.data.claimId) &&
+          request.auth.uid in request.resource.data.participants &&
+          request.resource.data.participants.size() == 2 &&
+          request.resource.data.participants[0] != request.resource.data.participants[1] &&
+          request.resource.data.itemId ==
+            (
+              existsAfter(claimPath(request.resource.data.claimId))
+                ? getAfter(claimPath(request.resource.data.claimId)).data.itemId
+                : get(claimPath(request.resource.data.claimId)).data.itemId
+            ) &&
+          request.resource.data.participants.hasAll([
+            claimOwnerForChatAfter(request.resource.data.claimId),
+            (
+              existsAfter(claimPath(request.resource.data.claimId))
+                ? getAfter(claimPath(request.resource.data.claimId)).data.claimantId
+                : get(claimPath(request.resource.data.claimId)).data.claimantId
+            )
+          ]);
+      }
+
+      function isParticipantRepairingLinkedChat() {
+        return signedIn() &&
+          request.resource.data.claimId is string &&
+          request.resource.data.claimId.size() > 0 &&
+          claimIsChatEligibleAfter(request.resource.data.claimId) &&
+          request.auth.uid in request.resource.data.participants &&
+          request.resource.data.participants.size() == 2 &&
+          request.resource.data.participants[0] != request.resource.data.participants[1] &&
+          request.resource.data.itemId ==
+            (
+              existsAfter(claimPath(request.resource.data.claimId))
+                ? getAfter(claimPath(request.resource.data.claimId)).data.itemId
+                : get(claimPath(request.resource.data.claimId)).data.itemId
+            ) &&
+          request.resource.data.participants.hasAll([
+            claimOwnerForChatAfter(request.resource.data.claimId),
+            (
+              existsAfter(claimPath(request.resource.data.claimId))
+                ? getAfter(claimPath(request.resource.data.claimId)).data.claimantId
+                : get(claimPath(request.resource.data.claimId)).data.claimantId
+            )
+          ]) &&
+          request.resource.data.diff(resource.data).changedKeys().hasOnly([
+            'chatId',
+            'claimId',
+            'itemId',
+            'participants',
+            'createdAt',
+            'lastMessage',
+            'lastMessageAt',
+            'lastMessageSenderId'
+          ]);
+      }
+
+      allow read: if isAdmin() || isParticipantOnChatDoc();
+
+      // Chat is created when claim is created; only participants can create.
+      allow create: if isAdmin() ||
+        (isParticipantInNewChat() &&
+          request.resource.data.keys().hasAll(['itemId', 'participants', 'createdAt', 'claimId']));
+
+      // Participants may update lightweight metadata only.
+      allow update: if isAdmin() ||
+        (isParticipantOnChatDoc() &&
+          request.resource.data.diff(resource.data).changedKeys().hasOnly([
+            'lastMessage',
+            'lastMessageAt',
+            'lastMessageSenderId'
+          ])) ||
+        isParticipantRepairingLinkedChat();
+
+      allow delete: if isAdmin();
+
+      match /messages/{messageId} {
+        function isSenderSoftDelete() {
+          return isParticipantInChat() &&
+            resource.data.senderId == request.auth.uid &&
+            request.resource.data.senderId == resource.data.senderId &&
+            request.resource.data.message == resource.data.message &&
+            request.resource.data.timestamp == resource.data.timestamp &&
+            request.resource.data.read == resource.data.read &&
+            request.resource.data.deleted == true &&
+            request.resource.data.deletedBy == request.auth.uid &&
+            request.resource.data.deletedAt is timestamp &&
+            request.resource.data.diff(resource.data).changedKeys().hasOnly([
+              'deleted',
+              'deletedAt',
+              'deletedBy'
+            ]);
+        }
+
+        // Only chat participants can read messages.
+        allow read: if isAdmin() || isParticipantInChat();
+
+        // No edits/deletes allowed. Participant sender can create only own message.
+        allow create: if isAdmin() ||
+          (isParticipantInChat() &&
+            request.resource.data.senderId == request.auth.uid &&
+            request.resource.data.keys().hasAll(['senderId', 'message', 'timestamp', 'read']));
+
+        allow update: if isAdmin() || isSenderSoftDelete();
+        allow delete: if false;
+      }
+
+      match /readState/{userId} {
+        allow read: if isAdmin() || isParticipantInChat();
+        allow create, update: if signedIn() && request.auth.uid == userId && isParticipantInChat();
+        allow delete: if false;
+      }
+    }
+
+    match /chatReports/{reportId} {
+      allow create: if signedIn() &&
+        request.resource.data.reportedBy == request.auth.uid &&
+        request.resource.data.status == 'open' &&
+        request.resource.data.reason is string &&
+        request.resource.data.reason.size() >= 3 &&
+        request.resource.data.chatId is string &&
+        request.resource.data.reportedUserId is string &&
+        exists(/databases/$(database)/documents/chats/$(request.resource.data.chatId)) &&
+        request.auth.uid in get(/databases/$(database)/documents/chats/$(request.resource.data.chatId)).data.participants &&
+        request.resource.data.reportedUserId in get(/databases/$(database)/documents/chats/$(request.resource.data.chatId)).data.participants &&
+        request.resource.data.reportedUserId != request.auth.uid;
+      allow read, update, delete: if isAdmin();
+    }
+
+    match /matches/{matchId} {
+      allow read: if isAdmin() ||
+        (signedIn() &&
+          (resource.data.sourceOwnerId == request.auth.uid ||
+           resource.data.targetOwnerId == request.auth.uid));
+
+      allow create: if signedIn() &&
+        request.resource.data.createdBy == request.auth.uid &&
+        request.auth.uid in [request.resource.data.sourceOwnerId, request.resource.data.targetOwnerId] &&
+        request.resource.data.sourceOwnerId != request.resource.data.targetOwnerId &&
+        request.resource.data.keys().hasAll([
+          'matchId',
+          'pairKey',
+          'sourceItemId',
+          'candidateItemId',
+          'sourceItemType',
+          'candidateItemType',
+          'sourceTitle',
+          'candidateTitle',
+          'sourceCategory',
+          'candidateCategory',
+          'confidenceScore',
+          'matchScore',
+          'level',
+          'shouldNotify',
+          'scoreBreakdown',
+          'algorithmVersion',
+          'createdBy',
+          'sourceOwnerId',
+          'targetOwnerId',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        request.resource.data.matchScore is number &&
+        request.resource.data.matchScore >= 50 &&
+        request.resource.data.matchScore <= 100 &&
+        request.resource.data.confidenceScore is number &&
+        request.resource.data.confidenceScore >= 0 &&
+        request.resource.data.confidenceScore <= 1 &&
+        request.resource.data.level in ['suggested', 'strong'] &&
+        request.resource.data.status in ['suggested', 'strong'] &&
+        request.resource.data.sourceItemType in ['lost', 'found'] &&
+        request.resource.data.candidateItemType in ['lost', 'found'] &&
+        request.resource.data.sourceItemType != request.resource.data.candidateItemType;
+
+      allow update: if isAdmin() ||
+        (
+          signedIn() &&
+          request.auth.uid in [resource.data.sourceOwnerId, resource.data.targetOwnerId] &&
+          request.resource.data.createdBy == request.auth.uid &&
+          request.resource.data.matchScore is number &&
+          request.resource.data.matchScore >= 50 &&
+          request.resource.data.matchScore <= 100 &&
+          request.resource.data.confidenceScore is number &&
+          request.resource.data.confidenceScore >= 0 &&
+          request.resource.data.confidenceScore <= 1 &&
+          request.resource.data.level in ['suggested', 'strong'] &&
+          request.resource.data.status in ['suggested', 'strong'] &&
+          request.resource.data.diff(resource.data).changedKeys().hasOnly([
+            'pairKey',
+            'sourceItemId',
+            'candidateItemId',
+            'sourceItemType',
+            'candidateItemType',
+            'sourceTitle',
+            'candidateTitle',
+            'sourceCategory',
+            'candidateCategory',
+            'confidenceScore',
+            'matchScore',
+            'level',
+            'shouldNotify',
+            'scoreBreakdown',
+            'algorithmVersion',
+            'createdBy',
+            'sourceOwnerId',
+            'targetOwnerId',
+            'status',
+            'createdAt',
+            'updatedAt'
+          ])
+        );
+
+      allow delete: if isAdmin();
+    }
+
+    match /matchAlerts/{alertId} {
+      allow read: if isAdmin() ||
+        (signedIn() &&
+          (resource.data.userId == request.auth.uid || resource.data.otherUserId == request.auth.uid));
+
+      allow create: if signedIn() &&
+        request.resource.data.createdBy == request.auth.uid &&
+        request.resource.data.sourceOwnerId == request.auth.uid &&
+        request.resource.data.keys().hasAll([
+          'alertId',
+          'pairKey',
+          'userId',
+          'otherUserId',
+          'sourceItemId',
+          'candidateItemId',
+          'sourceItemType',
+          'candidateItemType',
+          'sourceTitle',
+          'candidateTitle',
+          'matchScore',
+          'scoreBreakdown',
+          'algorithmVersion',
+          'createdBy',
+          'sourceOwnerId',
+          'targetOwnerId',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        request.resource.data.userId in [request.resource.data.sourceOwnerId, request.resource.data.targetOwnerId] &&
+        request.resource.data.otherUserId in [request.resource.data.sourceOwnerId, request.resource.data.targetOwnerId] &&
+        request.resource.data.userId != request.resource.data.otherUserId &&
+        request.resource.data.matchScore is number &&
+        request.resource.data.matchScore >= 75 &&
+        request.resource.data.matchScore <= 100 &&
+        request.resource.data.status == 'unread';
+
+      allow update: if isAdmin() ||
+        (
+          signedIn() &&
+          resource.data.userId == request.auth.uid &&
+          request.resource.data.diff(resource.data).changedKeys().hasOnly([
+            'status',
+            'notifiedAt',
+            'readAt',
+            'updatedAt'
+          ]) &&
+          request.resource.data.status in ['notified', 'read']
+        ) ||
+        (
+          signedIn() &&
+            request.resource.data.createdBy == request.auth.uid &&
+            request.resource.data.sourceOwnerId == request.auth.uid &&
+            request.resource.data.matchScore is number &&
+            request.resource.data.matchScore >= 75 &&
+            request.resource.data.matchScore <= 100 &&
+            request.resource.data.status == 'unread'
+        );
+
+      allow delete: if isAdmin();
+    }
+
+    match /adminAuditLogs/{logId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin();
+      allow update, delete: if false;
+    }
+
+    // Admins full read/write for all remaining documents.
+    match /{document=**} {
+      allow read, write: if isAdmin();
+    }
+  }
+}
+
+

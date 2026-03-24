@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>FoundIt Admin</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="bg-blur bg-blur-a"></div>
+    <div class="bg-blur bg-blur-b"></div>
+
+    <main class="app-shell">
+      <section id="loginSection" class="panel auth-panel">
+        <div class="brand-row">
+          <h1>FoundIt Admin</h1>
+          <span class="pill">Web Portal</span>
+        </div>
+        <p class="muted">
+          Sign in with an admin account to manage claims, users, and recovery operations.
+        </p>
+
+        <form id="loginForm" class="form">
+          <label class="label" for="emailInput">Email</label>
+          <input id="emailInput" class="input" type="email" autocomplete="email" required />
+
+          <label class="label" for="passwordInput">Password</label>
+          <input
+            id="passwordInput"
+            class="input"
+            type="password"
+            autocomplete="current-password"
+            required
+          />
+
+          <button id="loginBtn" class="btn btn-primary" type="submit">Sign In</button>
+        </form>
+        <p id="authError" class="error-text hidden"></p>
+      </section>
+
+      <section id="unauthorizedSection" class="panel hidden">
+        <h2>Access denied</h2>
+        <p class="muted">
+          This account is not marked as admin in Firestore `users/{uid}.role`.
+        </p>
+      </section>
+
+      <section id="adminSection" class="hidden">
+        <header class="topbar panel">
+          <div class="topbar-left">
+            <h2>Lost &amp; Found Control Room</h2>
+            <p id="adminIdentity" class="muted">Checking admin profile...</p>
+          </div>
+          <div class="topbar-actions">
+            <button id="refreshBtn" class="btn btn-secondary" type="button">Refresh</button>
+            <button id="signOutBtn" class="btn btn-danger" type="button">Sign Out</button>
+          </div>
+        </header>
+
+        <section class="metrics-grid">
+          <article class="panel metric-card">
+            <p class="metric-label">Total Users</p>
+            <p id="mTotalUsers" class="metric-value">-</p>
+          </article>
+          <article class="panel metric-card">
+            <p class="metric-label">Lost Reports</p>
+            <p id="mLostItems" class="metric-value">-</p>
+          </article>
+          <article class="panel metric-card">
+            <p class="metric-label">Found Reports</p>
+            <p id="mFoundItems" class="metric-value">-</p>
+          </article>
+          <article class="panel metric-card">
+            <p class="metric-label">Matched</p>
+            <p id="mMatchedItems" class="metric-value">-</p>
+          </article>
+          <article class="panel metric-card">
+            <p class="metric-label">Resolved</p>
+            <p id="mResolvedItems" class="metric-value">-</p>
+          </article>
+          <article class="panel metric-card">
+            <p class="metric-label">Suspicious Accounts</p>
+            <p id="mSuspiciousUsers" class="metric-value">-</p>
+          </article>
+          <article class="panel metric-card">
+            <p class="metric-label">Pending Claims</p>
+            <p id="mPendingClaims" class="metric-value">-</p>
+          </article>
+          <article class="panel metric-card">
+            <p class="metric-label">Approved Claims</p>
+            <p id="mApprovedClaims" class="metric-value">-</p>
+          </article>
+          <article class="panel metric-card">
+            <p class="metric-label">Rejected Claims</p>
+            <p id="mRejectedClaims" class="metric-value">-</p>
+          </article>
+          <article class="panel metric-card">
+            <p class="metric-label">Recovery Rate</p>
+            <p id="mRecoveryRate" class="metric-value">-</p>
+          </article>
+          <article class="panel metric-card">
+            <p class="metric-label">Avg Review Time</p>
+            <p id="mAvgReviewTime" class="metric-value">-</p>
+          </article>
+          <article class="panel metric-card">
+            <p class="metric-label">Active Admins</p>
+            <p id="mActiveAdmins" class="metric-value">-</p>
+          </article>
+        </section>
+
+        <section class="panel health-panel">
+          <div class="panel-header">
+            <h3>System Health</h3>
+            <span id="hHealthStatus" class="pill health-pill">Initializing</span>
+          </div>
+          <div class="health-grid">
+            <article class="health-card">
+              <p class="metric-label">Error Rate</p>
+              <p id="hErrorRate" class="health-value">-</p>
+              <p class="health-sub">Rejected / reviewed claims</p>
+            </article>
+            <article class="health-card">
+              <p class="metric-label">Pending Moderation</p>
+              <p id="hPendingModeration" class="health-value">-</p>
+              <p class="health-sub">Pending claims + flagged users</p>
+            </article>
+            <article class="health-card">
+              <p class="metric-label">Last Refresh</p>
+              <p id="hLastRefresh" class="health-value">-</p>
+              <p class="health-sub">Dashboard sync timestamp</p>
+            </article>
+          </div>
+        </section>
+
+        <section class="panel table-panel">
+          <div class="panel-header">
+            <h3>Weekly Trends</h3>
+            <span class="pill">Last 7 days</span>
+          </div>
+          <div class="table-wrap">
+            <table class="table">
+              <thead>
+                <tr>
+                  <th>Day</th>
+                  <th>New Users</th>
+                  <th>New Items</th>
+                  <th>New Claims</th>
+                  <th>Resolved Items</th>
+                </tr>
+              </thead>
+              <tbody id="trendsBody">
+                <tr>
+                  <td colspan="5" class="empty-cell">No trend data available.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="panel table-panel">
+          <div class="panel-header">
+            <h3>Pending Claims</h3>
+            <span id="pendingCount" class="pill">0</span>
+          </div>
+          <div class="table-wrap">
+            <table class="table">
+              <thead>
+                <tr>
+                  <th>Item</th>
+                  <th>Claimant</th>
+                  <th>Finder</th>
+                  <th>Created</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="claimsBody">
+                <tr>
+                  <td colspan="5" class="empty-cell">No pending claims.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="two-col">
+          <article class="panel table-panel">
+            <div class="panel-header">
+              <h3>Recent Items</h3>
+              <span class="pill">Latest 20</span>
+            </div>
+            <div class="table-wrap">
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th>Item</th>
+                    <th>Type</th>
+                    <th>Status</th>
+                    <th>Reporter</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="itemsBody">
+                  <tr>
+                    <td colspan="5" class="empty-cell">No items found.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </article>
+
+          <article class="panel table-panel">
+            <div class="panel-header">
+              <h3>Accounts</h3>
+              <span class="pill">Latest 20</span>
+            </div>
+            <div class="table-wrap">
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th>Name</th>
+                    <th>Role</th>
+                    <th>Trust</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="usersBody">
+                  <tr>
+                    <td colspan="5" class="empty-cell">No user records.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </article>
+        </section>
+
+        <section class="panel table-panel">
+          <div class="panel-header">
+            <h3>Export Center</h3>
+            <span class="pill">CSV</span>
+          </div>
+          <div class="bulk-controls">
+            <button id="exportUsersBtn" class="btn btn-secondary btn-small" type="button">
+              Export Users CSV
+            </button>
+            <button id="exportItemsBtn" class="btn btn-secondary btn-small" type="button">
+              Export Items CSV
+            </button>
+            <button id="exportClaimsBtn" class="btn btn-secondary btn-small" type="button">
+              Export Claims CSV
+            </button>
+            <button id="exportAuditBtn" class="btn btn-secondary btn-small" type="button">
+              Export Audit CSV
+            </button>
+          </div>
+        </section>
+
+        <section class="panel table-panel">
+          <div class="panel-header role-header">
+            <h3>Admin Role Manager</h3>
+            <div class="role-header-right">
+              <span id="roleManagerCount" class="pill">0 users</span>
+              <input
+                id="roleSearchInput"
+                class="input role-search-input"
+                type="text"
+                placeholder="Search by name, email, uid..."
+              />
+            </div>
+          </div>
+          <div class="bulk-controls">
+            <span id="roleSelectedCount" class="selection-count">0 selected</span>
+            <button id="bulkPromoteBtn" class="btn btn-primary btn-small" type="button" disabled>
+              Bulk Make Admin
+            </button>
+            <button id="bulkDemoteBtn" class="btn btn-warning btn-small" type="button" disabled>
+              Bulk Make User
+            </button>
+            <button id="bulkRollbackBtn" class="btn btn-secondary btn-small" type="button">
+              Rollback Last Bulk
+            </button>
+            <button id="bulkClearBtn" class="btn btn-secondary btn-small" type="button" disabled>
+              Clear Selection
+            </button>
+          </div>
+          <div class="table-wrap">
+            <table class="table">
+              <thead>
+                <tr>
+                  <th>
+                    <input id="roleSelectAll" type="checkbox" />
+                  </th>
+                  <th>User</th>
+                  <th>Email</th>
+                  <th>Role</th>
+                  <th>Status</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="roleUsersBody">
+                <tr>
+                  <td colspan="6" class="empty-cell">No users available.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="panel table-panel">
+          <div class="panel-header">
+            <h3>Admin Audit Trail</h3>
+            <span class="pill">Latest 30</span>
+          </div>
+          <div class="table-wrap">
+            <table class="table">
+              <thead>
+                <tr>
+                  <th>Time</th>
+                  <th>Action</th>
+                  <th>Actor</th>
+                  <th>Target</th>
+                  <th>Details</th>
+                </tr>
+              </thead>
+              <tbody id="auditBody">
+                <tr>
+                  <td colspan="5" class="empty-cell">No admin actions logged yet.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </section>
+    </main>
+
+    <div id="toast" class="toast hidden"></div>
+
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>

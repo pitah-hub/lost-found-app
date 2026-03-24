@@ -1,0 +1,48 @@
+{
+  "project_info": {
+    "project_number": "533009465225",
+    "project_id": "com-android-application-2c06a",
+    "storage_bucket": "com-android-application-2c06a.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:533009465225:android:326bac593a942badbeab58",
+        "android_client_info": {
+          "package_name": "com.android.application"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAicJXUtCeiRqy6DZT2rsYQBjFdTe9hDpc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:533009465225:android:92a03b7c0d5c2355beab58",
+        "android_client_info": {
+          "package_name": "edu.university.vs"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAicJXUtCeiRqy6DZT2rsYQBjFdTe9hDpc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -1,0 +1,39 @@
+name: find_it
+description: "Trust-based campus lost and found app."
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.10.7
+
+dependencies:
+  flutter:
+    sdk: flutter
+  cupertino_icons: ^1.0.8
+  flutter_riverpod: ^2.6.1
+  firebase_core: ^3.10.0
+  firebase_auth: ^5.4.0
+  cloud_firestore: ^5.6.0
+  cloud_functions: ^5.2.0
+  crypto: ^3.0.6
+  http: ^1.2.2
+  image: ^4.2.0
+  image_picker: ^1.1.2
+  google_maps_flutter: ^2.13.1
+  geolocator: ^13.0.2
+  permission_handler: ^11.3.1
+  url_launcher: ^6.3.0
+  device_info_plus: ^11.5.0
+  firebase_messaging: ^15.2.10
+  flutter_local_notifications: ^18.0.1
+  shared_preferences: ^2.3.2
+  google_fonts: ^6.2.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+
