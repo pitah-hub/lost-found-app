@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # find_it
 
 A new Flutter project.
@@ -42,3 +43,7 @@ flutter build apk `
   --dart-define=CLOUDINARY_UPLOAD_FOLDER=find_it/reports
 ```
 
+=======
+# lost-found-app
+A trust based mobile app for tracking lost and found items in university
+>>>>>>> 90152caae819cde212ca804d3004c11889b9e4b6
