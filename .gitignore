@@ -63,3 +63,11 @@ Thumbs.db
 # APK / App bundles
 *.apk
 *.aab
+node_modules/
+android/.gradle/
+android/app/build/
+build/
+.gradle/
+*.apk
+*.aab
+.DS_Store
