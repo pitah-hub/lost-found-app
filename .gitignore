@@ -43,3 +43,23 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+# Node / Firebase junk
+node_modules/
+.firebase/
+functions/node_modules/
+
+# Logs
+npm-debug.log*
+yarn-debug.log*
+firebase-debug.log*
+
+# Build outputs
+build/
+dist/
+
+# OS junk
+Thumbs.db
+
+# APK / App bundles
+*.apk
+*.aab
